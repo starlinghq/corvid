@@ -111,6 +111,7 @@ jobs:
           "$prefix/bin/corvid" --version | tee version.log
           grep -Fxq "corvid $VERSION+$GITHUB_SHA" version.log
           "$prefix/bin/corvid-vault" --help
+          bash tools/check-vault-shutdown.sh "$prefix/bin/corvid-vault"
           find "$prefix/lib/corvid" -name corvid-sandbox -exec {} --version \;
           "$prefix/bin/corvid" doctor | tee doctor.log || true
           grep -q "corvid model download qwen3.5-0.8b" doctor.log

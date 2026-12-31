@@ -66,13 +66,29 @@ internal static class Cli
 
         using var core = new VaultCore(options);
         using var stop = new CancellationTokenSource();
-        Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => stop.Cancel();
-        using var server = new VaultServer(core, options.SocketPath);
-        Task loop = server.Start(stop.Token);
-        Console.Error.WriteLine($"corvid-vault listening on {options.SocketPath}");
-        await loop.ConfigureAwait(false);
-        return 0;
+        void Interrupt(object? sender, ConsoleCancelEventArgs e)
+        {
+            e.Cancel = true;
+            stop.Cancel();
+        }
+        void Exit(object? sender, EventArgs e) => stop.Cancel();
+
+        Console.CancelKeyPress += Interrupt;
+        AppDomain.CurrentDomain.ProcessExit += Exit;
+        try
+        {
+            using var server = new VaultServer(core, options.SocketPath);
+            Task loop = server.Start(stop.Token);
+            Console.Error.WriteLine($"corvid-vault listening on {options.SocketPath}");
+            await loop.ConfigureAwait(false);
+            return 0;
+        }
+        finally
+        {
+            // After Ctrl+C the process exits after ServeAsync disposes its cancellation source.
+            Console.CancelKeyPress -= Interrupt;
+            AppDomain.CurrentDomain.ProcessExit -= Exit;
+        }
     }
 
     private static int Init(VaultOptions options)
