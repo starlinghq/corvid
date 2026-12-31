@@ -41,10 +41,10 @@ public sealed class InstallScriptTests : IDisposable
     }
 
     /// <summary>The CLI tarball as release.yml builds it: corvid, corvid-vault, corvid-sandbox and VERSION.</summary>
-    private string CliTarball()
+    private string CliTarball(string reported = Version)
     {
         var stage = Path.Combine(_root, "stage-cli");
-        Stub(Path.Combine(stage, "corvid"), $"corvid {Version}");
+        Stub(Path.Combine(stage, "corvid"), $"corvid {reported}");
         Stub(Path.Combine(stage, "corvid-vault"), "corvid-vault");
         Stub(Path.Combine(stage, "corvid-sandbox"), "the native corvid-sandbox");
         File.WriteAllText(Path.Combine(stage, "VERSION"), Version + "\n");
@@ -95,6 +95,23 @@ public sealed class InstallScriptTests : IDisposable
         var stderr = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
         process.WaitForExitAsync(TestContext.Current.CancellationToken).GetAwaiter().GetResult();
         return (process.ExitCode, stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult());
+    }
+
+    [Theory]
+    [InlineData("v9.9.8", Version, "expected v9.9.8")]
+    [InlineData("v9.9.9", "9.9.99", "candidate reports")]
+    public void A_wrong_tag_or_binary_keeps_the_working_install(string tag, string reported, string error)
+    {
+        SkipUnlessReleasePlatform();
+        var cli = CliTarball();
+        var (first, _) = Install("--from", cli);
+        Assert.Equal(0, first);
+        var (status, output) = Install("--from", CliTarball(reported), "--version", tag);
+        Assert.NotEqual(0, status);
+        Assert.Contains(error, output, StringComparison.Ordinal);
+        var (code, version) = Run(Path.Combine(Prefix, "bin", "corvid"), ["--version"]);
+        Assert.Equal(0, code);
+        Assert.Equal("corvid " + Version, version.Trim());
     }
 
     [Fact]
