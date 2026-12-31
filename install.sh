@@ -90,7 +90,13 @@ else
 fi
 
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT INT TERM
+stage=""
+cleanup() {
+    rm -rf -- "$work"
+    if [ -n "$stage" ]; then rm -rf -- "$stage"; fi
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 # CORVID_RELEASE_URL points at a mirror, or a local directory (file://) for testing, holding the release's assets.
 if [ -n "${CORVID_RELEASE_URL:-}" ]; then
@@ -143,6 +149,9 @@ done
 installed="$(cat "$work/x/VERSION" 2>/dev/null || true)"
 [ -n "$installed" ] || die "$asset has no VERSION"
 case "$installed" in */*|.*) die "$asset has an unusable VERSION: $installed" ;; esac
+if [ "$version" != latest ] && [ "${version#v}" != "$installed" ]; then
+    die "$asset is version $installed, expected $version; previous installation unchanged"
+fi
 
 # U-7, U-9: the app, unpacked inside the version before anything is replaced, so a bad tarball changes nothing. It is the
 # same release as the CLI or it is refused: they share the data directory and the event log's format.
@@ -170,16 +179,27 @@ for bin in $linked; do
     fi
 done
 mkdir -p "$prefix/lib/corvid" "$bindir"
-# Replace a previous install of the same version whole, so no stale file survives.
-rm -rf "$dest.new"
-mv "$work/x" "$dest.new"
+# A suffix like .new can itself be part of an installed version. A private dot-directory
+# cannot name a release (VERSION above) and keeps preflight on the destination filesystem.
+stage="$(mktemp -d -- "$prefix/lib/corvid/.stage.XXXXXXXX")"
+candidate="$stage/candidate"
+mv "$work/x" "$candidate"
+chmod 0755 "$candidate/corvid" "$candidate/corvid-vault" "$candidate/corvid-sandbox"
+reported="$("$candidate/corvid" --version)" || die "candidate failed to start; previous installation unchanged, retry after correcting the error"
+case "$reported" in
+    "corvid $installed"|"corvid $installed+"*) ;;
+    *) die "candidate reports '$reported', expected corvid $installed; previous installation unchanged" ;;
+esac
+# Once a previous app may move into the candidate, leave it recoverable on interruption.
+stagedir=$stage
+stage=""
 # U-9: reinstalling this version without --app keeps the app installed with it (the same release), not deleted under its link.
 if [ -z "$app" ] && [ -f "$dest/app/corvid-app" ] && [ "$(cat "$dest/app/VERSION" 2>/dev/null || true)" = "$installed" ]; then
-    mv "$dest/app" "$dest.new/app"
+    mv "$dest/app" "$candidate/app"
 fi
 rm -rf "$dest"
-mv "$dest.new" "$dest"
-chmod 0755 "$dest/corvid" "$dest/corvid-vault" "$dest/corvid-sandbox"
+mv "$candidate" "$dest"
+rmdir -- "$stagedir"
 
 for bin in corvid corvid-vault; do
     ln -sfn "$dest/$bin" "$bindir/$bin"
@@ -241,7 +261,8 @@ fi
 # old installs, now that nothing links to them. A directory goes only if it holds exactly the four files a release
 # tarball unpacks to, so Corvid's own data (checkpoints, the event log) is never touched.
 for old in "$prefix/share/corvid"/*/; do
-    [ -d "$old" ] && [ ! -L "${old%/}" ] || continue
+    [ -d "$old" ] || continue
+    [ ! -L "${old%/}" ] || continue
     # shellcheck disable=SC2012 # compared against four fixed names, so ls is exact enough here.
     [ "$(ls -A "$old" | LC_ALL=C sort | tr '\n' ' ')" = "VERSION corvid corvid-sandbox corvid-vault " ] || continue
     if ! rm -rf "$old"; then printf 'Could not remove the old install in %s; remove it by hand\n' "${old%/}" >&2; continue; fi
@@ -249,8 +270,7 @@ for old in "$prefix/share/corvid"/*/; do
 done
 
 printf 'Installed Corvid %s%s in %s\n' "$installed" "$variant" "$dest"
-# The first run extracts the bundled ONNX Runtime natives, so it takes a moment.
-"$bindir/corvid" --version
+printf '%s\n' "$reported"
 if [ -n "$app" ]; then
     printf 'Installed the windowed app as %s, with its desktop entry in %s\n' "$bindir/corvid-app" "$desktop"
     [ -z "$variant" ] || printf 'The app runs its models on the CPU; corvid itself uses the CUDA variant.\n'

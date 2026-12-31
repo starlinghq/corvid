@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.ComponentModel;
 using Corvid.App.Core.Composition;
 using Corvid.App.Core.FirstRun;
@@ -18,6 +19,9 @@ public sealed partial class FirstRunPage : Page
 {
     private const double PhoneWidth = 720;
     private const double RailWidth = 860;
+
+    public string SetupLabel { get; } = "first run · " +
+        typeof(FirstRunPage).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
 
     public FirstRunPage()
     {

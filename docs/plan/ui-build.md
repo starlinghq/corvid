@@ -23,7 +23,7 @@ app and looking at it.
 
 ## 3. Environment
 
-- The .NET SDK from `global.json` (10.0.401 or a later 10.0.4xx) and network access to nuget.org. Uno.Sdk 6.7.30 comes
+- The .NET SDK from `global.json` (10.0.405 or a later 10.0.4xx) and network access to nuget.org. Uno.Sdk 6.7.30 comes
   from NuGet through `global.json`'s `msbuild-sdks`; no Uno template or workload is needed for the desktop head.
 - The desktop head (`net10.0-desktop`) runs on Linux (X11), Windows and macOS. Demo mode needs no models and no Vault,
   so it runs anywhere. The WebAssembly head needs the `wasm-tools` workload (UNOWA0001 without it), which CI does not

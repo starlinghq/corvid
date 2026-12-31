@@ -530,7 +530,7 @@ Spectre.Console renderer. Vault's roadmap is
 
 ## Build and test
 
-Requires the .NET 10 SDK (10.0.401 or a later feature band). The Vault tests are Linux-only.
+Requires the .NET 10 SDK (10.0.405 or a later feature band). The Vault tests are Linux-only.
 
 ```sh
 dotnet build Corvid.slnx

@@ -1,4 +1,5 @@
 using Corvid.App.Core.Sessions;
+using Corvid.Host.Composition;
 using Corvid.Host.Tests;
 using Corvid.Models;
 
@@ -96,9 +97,15 @@ public sealed class EngineModelSwitchTests
         Assert.Equal("fake-gen-large", replayed.History.OfType<TurnStarted>().Single().Model);
 
         // Let go of here, the header still says the session's own choice, which it starts on when it opens again.
+        // Delivery can complete before TurnFinished. Both windows queue driver release when their views close.
+        // Wait for their work and verify the lock itself instead of racing them with a third release.
+        Assert.True(fixture.Runtime.TryGetSession(id, out var session));
+        await session.Actor.IdleAsync(Ct);
+        Assert.Equal(LockState.HeldHere, fixture.Runtime.Driver(id).State);
         subscription.Dispose();
         replayed.Dispose();
-        Assert.True(await fixture.Runtime.ReleaseDriverAsync(id));
+        await Task.WhenAll(service.IdleAsync(), again.IdleAsync());
+        Assert.Equal(LockState.Free, fixture.Runtime.Driver(id).State);
         Assert.False(fixture.Runtime.TryGetSession(id, out _));
         using var third = fixture.Sessions();
         using var closed = await third.OpenAsync(id, _ => { }, Ct);
