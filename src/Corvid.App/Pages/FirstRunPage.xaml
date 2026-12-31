@@ -107,7 +107,7 @@
           </Border>
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
             <TextBlock Text="Corvid" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource CorvidText}" />
-            <TextBlock Text="first run · 0.2.0" FontSize="12" Padding="0,1.44" Foreground="{ThemeResource CorvidText2}" TextWrapping="NoWrap" />
+            <TextBlock Text="{x:Bind SetupLabel}" FontSize="12" Padding="0,1.44" Foreground="{ThemeResource CorvidText2}" TextWrapping="NoWrap" />
           </StackPanel>
         </Grid>
 
