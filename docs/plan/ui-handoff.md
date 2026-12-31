@@ -868,7 +868,7 @@ page with its title. The scaffold's report lists these remaining differences:
 
 ```sh
 git fetch origin && git checkout claude/zen-allen-puw590
-dotnet --version                      # 10.0.401 or a later 10.0.4xx (global.json)
+dotnet --version                      # 10.0.405 or a later 10.0.4xx (global.json)
 dotnet build Corvid.slnx -c Release   # restores Uno.Sdk 6.7.30 from NuGet; no workload needed
 dotnet src/Corvid.App/bin/Release/net10.0-desktop/corvid-app.dll --demo
 dotnet src/Corvid.App/bin/Release/net10.0-desktop/corvid-app.dll --demo --scene approval --theme dark --page sessions

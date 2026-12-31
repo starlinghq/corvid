@@ -178,10 +178,14 @@ rm -rf "$dest.new"
 mv "$work/x" "$dest.new"
 # Check the binary on the destination filesystem before moving an existing app or replacing links.
 chmod 0755 "$dest.new/corvid" "$dest.new/corvid-vault" "$dest.new/corvid-sandbox"
-reported="$("$dest.new/corvid" --version)" || die "candidate failed to start; previous installation unchanged, retry after correcting the error"
+reject_candidate() {
+    rm -rf "$dest.new"
+    die "$1"
+}
+reported="$("$dest.new/corvid" --version)" || reject_candidate "candidate failed to start; previous installation unchanged, retry after correcting the error"
 case "$reported" in
     "corvid $installed"|"corvid $installed+"*) ;;
-    *) die "candidate reports '$reported', expected corvid $installed; previous installation unchanged" ;;
+    *) reject_candidate "candidate reports '$reported', expected corvid $installed; previous installation unchanged" ;;
 esac
 # U-9: reinstalling this version without --app keeps the app installed with it (the same release), not deleted under its link.
 if [ -z "$app" ] && [ -f "$dest/app/corvid-app" ] && [ "$(cat "$dest/app/VERSION" 2>/dev/null || true)" = "$installed" ]; then
