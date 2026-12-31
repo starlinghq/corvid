@@ -10,23 +10,32 @@ trap 'rm -rf -- "$fixture"' EXIT
 echo 'fixture-F4wRG8S9-8x7y' | "$vault" set qa --key-provider file
 for attempt in 1 2; do
     echo "Vault start $attempt"
-    # Wait for the actual socket, then signal the foreground child with SIGINT enabled.
+    # Wait for a successful connection, then signal the foreground child with SIGINT enabled.
     python3 - "$vault" "$HOME/corvid-vault/vault.sock" <<'PYTHON'
-import pathlib
+import socket
 import signal
 import subprocess
 import sys
 import time
 
-sock = pathlib.Path(sys.argv[2])
+address = sys.argv[2]
 with subprocess.Popen([sys.argv[1], "serve", "--key-provider", "file"]) as server:
     try:
         deadline = time.monotonic() + 10
-        while not sock.is_socket():
-            if server.poll() is not None or time.monotonic() >= deadline:
-                raise SystemExit("Vault failed to open its socket")
-            time.sleep(0.05)
-        print("Vault socket present, sending SIGINT", flush=True)
+        while True:
+            if server.poll() is not None:
+                raise SystemExit("Vault exited before accepting connections")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise SystemExit("Vault did not accept a connection before the deadline")
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.settimeout(remaining)
+                try:
+                    client.connect(address)
+                    break
+                except (FileNotFoundError, ConnectionRefusedError):
+                    time.sleep(0.05)
+        print("Vault connection established, sending SIGINT", flush=True)
         server.send_signal(signal.SIGINT)
         if server.wait(timeout=5) != 0:
             raise SystemExit("Vault shutdown failed")

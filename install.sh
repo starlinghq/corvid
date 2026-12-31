@@ -90,7 +90,13 @@ else
 fi
 
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT INT TERM
+stage=""
+cleanup() {
+    rm -rf -- "$work"
+    if [ -n "$stage" ]; then rm -rf -- "$stage"; fi
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 # CORVID_RELEASE_URL points at a mirror, or a local directory (file://) for testing, holding the release's assets.
 if [ -n "${CORVID_RELEASE_URL:-}" ]; then
@@ -173,26 +179,27 @@ for bin in $linked; do
     fi
 done
 mkdir -p "$prefix/lib/corvid" "$bindir"
-# Replace a previous install of the same version whole, so no stale file survives.
-rm -rf "$dest.new"
-mv "$work/x" "$dest.new"
-# Check the binary on the destination filesystem before moving an existing app or replacing links.
-chmod 0755 "$dest.new/corvid" "$dest.new/corvid-vault" "$dest.new/corvid-sandbox"
-reject_candidate() {
-    rm -rf "$dest.new"
-    die "$1"
-}
-reported="$("$dest.new/corvid" --version)" || reject_candidate "candidate failed to start; previous installation unchanged, retry after correcting the error"
+# A suffix like .new can itself be part of an installed version. A private dot-directory
+# cannot name a release (VERSION above) and keeps preflight on the destination filesystem.
+stage="$(mktemp -d -- "$prefix/lib/corvid/.stage.XXXXXXXX")"
+candidate="$stage/candidate"
+mv "$work/x" "$candidate"
+chmod 0755 "$candidate/corvid" "$candidate/corvid-vault" "$candidate/corvid-sandbox"
+reported="$("$candidate/corvid" --version)" || die "candidate failed to start; previous installation unchanged, retry after correcting the error"
 case "$reported" in
     "corvid $installed"|"corvid $installed+"*) ;;
-    *) reject_candidate "candidate reports '$reported', expected corvid $installed; previous installation unchanged" ;;
+    *) die "candidate reports '$reported', expected corvid $installed; previous installation unchanged" ;;
 esac
+# Once a previous app may move into the candidate, leave it recoverable on interruption.
+stagedir=$stage
+stage=""
 # U-9: reinstalling this version without --app keeps the app installed with it (the same release), not deleted under its link.
 if [ -z "$app" ] && [ -f "$dest/app/corvid-app" ] && [ "$(cat "$dest/app/VERSION" 2>/dev/null || true)" = "$installed" ]; then
-    mv "$dest/app" "$dest.new/app"
+    mv "$dest/app" "$candidate/app"
 fi
 rm -rf "$dest"
-mv "$dest.new" "$dest"
+mv "$candidate" "$dest"
+rmdir -- "$stagedir"
 
 for bin in corvid corvid-vault; do
     ln -sfn "$dest/$bin" "$bindir/$bin"

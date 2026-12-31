@@ -41,7 +41,7 @@ public sealed class InstallScriptTests : IDisposable
     }
 
     /// <summary>The CLI tarball as release.yml builds it: corvid, corvid-vault, corvid-sandbox and VERSION.</summary>
-    private string CliTarball(string reported = Version, bool failStartup = false)
+    private string CliTarball(string reported = Version, bool failStartup = false, string version = Version)
     {
         var stage = Path.Combine(_root, "stage-cli");
         Stub(Path.Combine(stage, "corvid"), $"corvid {reported}");
@@ -49,7 +49,7 @@ public sealed class InstallScriptTests : IDisposable
             File.AppendAllText(Path.Combine(stage, "corvid"), "exit 7\n");
         Stub(Path.Combine(stage, "corvid-vault"), "corvid-vault");
         Stub(Path.Combine(stage, "corvid-sandbox"), "the native corvid-sandbox");
-        File.WriteAllText(Path.Combine(stage, "VERSION"), Version + "\n");
+        File.WriteAllText(Path.Combine(stage, "VERSION"), version + "\n");
         return Tar(stage, "corvid-linux-x64.tar.gz");
     }
 
@@ -99,6 +99,60 @@ public sealed class InstallScriptTests : IDisposable
         return (process.ExitCode, stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult());
     }
 
+    [Fact]
+    public void Failed_preflight_cannot_overwrite_an_active_version_ending_in_new()
+    {
+        SkipUnlessReleasePlatform();
+        const string active = "1.0.0-rc.new";
+        const string candidate = "1.0.0-rc";
+        var (installed, output) = Install("--from", CliTarball(active, version: active));
+        Assert.True(installed == 0, output);
+        var link = Path.Combine(Prefix, "bin", "corvid");
+        var target = new FileInfo(link).LinkTarget;
+        Assert.NotNull(target);
+        var bytes = File.ReadAllBytes(link);
+
+        var (status, error) = Install("--from", CliTarball(candidate, failStartup: true, version: candidate));
+        Assert.NotEqual(0, status);
+        Assert.Contains("candidate failed to start", error, StringComparison.Ordinal);
+        Assert.Equal(target, new FileInfo(link).LinkTarget);
+        Assert.Equal(bytes, File.ReadAllBytes(link));
+        Assert.Equal((0, "corvid " + active + "\n"), Run(link, ["--version"]));
+        Assert.Equal(active, Path.GetFileName(Assert.Single(Directory.GetDirectories(Path.Combine(Prefix, "lib", "corvid")))));
+    }
+
+    [Fact]
+    public void Vault_shutdown_probe_rejects_a_bound_socket_without_a_listener()
+    {
+        SkipUnlessReleasePlatform();
+        var stub = Path.Combine(_root, "bound-only");
+        File.WriteAllText(stub, """
+            #!/usr/bin/env python3
+            import os, pathlib, signal, socket, sys
+            if sys.argv[1] == "set":
+                sys.stdin.read()
+            if sys.argv[1] == "list":
+                print("qa unbound")
+            if sys.argv[1] == "serve":
+                address = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / "corvid-vault" / "vault.sock"
+                address.parent.mkdir(exist_ok=True)
+                with socket.socket(socket.AF_UNIX) as server:
+                    try:
+                        server.bind(str(address))
+                        print("bound without listen", flush=True)
+                        signal.pause()
+                    except KeyboardInterrupt:
+                        pass
+                    finally:
+                        address.unlink(missing_ok=True)
+            """);
+        File.SetUnixFileMode(stub, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        var (status, output) = Run("bash", [Path.Combine(RepositoryRoot(), "tools", "check-vault-shutdown.sh"), stub]);
+        Assert.NotEqual(0, status);
+        Assert.Contains("bound without listen", output, StringComparison.Ordinal);
+        Assert.Contains("Vault did not accept a connection", output, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("v9.9.8", Version + "+candidate", "expected v9.9.8", false)]
     [InlineData("v9.9.9", Version + "+candidate", "candidate failed to start", true)]
@@ -112,7 +166,7 @@ public sealed class InstallScriptTests : IDisposable
         var (status, output) = Install("--from", CliTarball(reported, failStartup), "--version", tag);
         Assert.NotEqual(0, status);
         Assert.Contains(error, output, StringComparison.Ordinal);
-        Assert.False(Directory.Exists(Path.Combine(Prefix, "lib", "corvid", Version + ".new")));
+        Assert.Equal(Version, Path.GetFileName(Assert.Single(Directory.GetDirectories(Path.Combine(Prefix, "lib", "corvid")))));
         var (code, version) = Run(Path.Combine(Prefix, "bin", "corvid"), ["--version"]);
         Assert.Equal(0, code);
         Assert.Equal("corvid " + Version, version.Trim());
